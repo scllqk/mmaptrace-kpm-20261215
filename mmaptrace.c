@@ -20,11 +20,11 @@
     KPM_DESCRIPTION(description)
 #endif
 
-KPM_MODULE_INFO("mmaptrace", "1.0.1", "GPL v2", "ScllQk",
+KPM_MODULE_INFO("mmaptrace", "1.0.2", "GPL v2", "ScllQk",
                 "Read-only PROT_EXEC mmap/mprotect caller tracer");
 
 #define TRACE_PROT_EXEC 0x4
-#define TRACE_MAX 256
+#define TRACE_MAX 4096
 #ifndef __NR_mmap
 #define __NR_mmap 222
 #endif
@@ -199,6 +199,8 @@ static long mmaptrace_control(const char *args, char *__user out_msg, int outlen
     int old = target_tgid;
 
     target_tgid = mt_parse_pid(args);
+    trace_count = 0;
+    dropped_count = 0;
     snprintf(buf, sizeof(buf), "target %d -> %d traced=%lu dropped=%lu",
              old, target_tgid, trace_count, dropped_count);
     pr_info("[mmaptrace] ctl0 %s\n", buf);
