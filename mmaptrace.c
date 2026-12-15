@@ -20,7 +20,7 @@
     KPM_DESCRIPTION(description)
 #endif
 
-KPM_MODULE_INFO("mmaptrace", "1.0.0", "GPL v2", "ScllQk",
+KPM_MODULE_INFO("mmaptrace", "1.0.1", "GPL v2", "ScllQk",
                 "Read-only PROT_EXEC mmap/mprotect caller tracer");
 
 #define TRACE_PROT_EXEC 0x4
@@ -81,6 +81,18 @@ static unsigned long mt_caller_pc(hook_fargs0_t *a)
     return *(unsigned long *)((char *)regs + 0x100);
 }
 
+/* arm64 struct pt_regs: lr is right before sp/pc => 0xF0. */
+static unsigned long mt_caller_lr(hook_fargs0_t *a)
+{
+    void *regs;
+    if (!has_syscall_wrapper)
+        return 0;
+    regs = (void *)a->args[0];
+    if (!regs)
+        return 0;
+    return *(unsigned long *)((char *)regs + 0xF0);
+}
+
 static int mt_trace_allowed(int tgid)
 {
     if (target_tgid != 0 && tgid != target_tgid)
@@ -106,12 +118,14 @@ static void mt_before_mmap(hook_fargs6_t *args, void *udata)
     args->local.data2 = (uint64_t)syscall_argn(args, 1);
     args->local.data3 = mt_caller_pc((hook_fargs0_t *)args);
     args->local.data4 = (uint64_t)tgid;
+    args->local.data5 = mt_caller_lr((hook_fargs0_t *)args);
 
     if (!(prot & TRACE_PROT_EXEC) || !mt_trace_allowed(tgid))
         return;
 
-    pr_info("[mmaptrace] mmap tgid=%d pc=%lx len=%lu prot=%lx flags=%lx fd=%ld\n",
-            tgid, args->local.data3, args->local.data2, prot, flags, fd);
+    pr_info("[mmaptrace] mmap tgid=%d pc=%lx lr=%lx len=%lu prot=%lx flags=%lx fd=%ld\n",
+            tgid, args->local.data3, args->local.data5,
+            args->local.data2, prot, flags, fd);
 }
 
 static void mt_after_mmap(hook_fargs6_t *args, void *udata)
@@ -125,8 +139,8 @@ static void mt_after_mmap(hook_fargs6_t *args, void *udata)
     if (target_tgid != 0 && tgid != target_tgid)
         return;
 
-    pr_info("[mmaptrace] mmap-ret tgid=%d pc=%lx ret=%lx\n",
-            tgid, args->local.data3, args->ret);
+    pr_info("[mmaptrace] mmap-ret tgid=%d pc=%lx lr=%lx ret=%lx\n",
+            tgid, args->local.data3, args->local.data5, args->ret);
 }
 
 static void mt_before_mprotect(hook_fargs3_t *args, void *udata)
@@ -138,8 +152,9 @@ static void mt_before_mprotect(hook_fargs3_t *args, void *udata)
     if (!(prot & TRACE_PROT_EXEC) || !mt_trace_allowed(tgid))
         return;
 
-    pr_info("[mmaptrace] mprotect tgid=%d pc=%lx addr=%lx len=%lu prot=%lx\n",
+    pr_info("[mmaptrace] mprotect tgid=%d pc=%lx lr=%lx addr=%lx len=%lu prot=%lx\n",
             tgid, mt_caller_pc((hook_fargs0_t *)args),
+            mt_caller_lr((hook_fargs0_t *)args),
             (unsigned long)syscall_argn(args, 0),
             (unsigned long)syscall_argn(args, 1), prot);
 }
